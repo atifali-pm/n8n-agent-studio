@@ -32,10 +32,14 @@ The Fiverr n8n market is full of demos: Google Sheets as a database, no error ha
 - [ ] **Phase 1: Workflow 1 — GitHub Activity Digest.** Built in n8n, exported as `workflow.json`, screenshots captured.
 - [ ] **Phase 2: Workflow 2 — Content Distribution Agent.** Built, exported, screenshots captured.
 - [ ] **Phase 3: Workflow 3 — Inbox Ops Agent.** Built, exported, screenshots captured. The flagship.
-- [ ] **Phase 4: Unified dashboard.** Next.js page reading `workflow_runs` across all three; per-workflow drilldowns.
+- [x] **Phase 4: Unified dashboard.** Next.js 16 + React 19 server-component dashboard reading `workflow_runs` across all three; per-workflow KPI cards (runs, success rate, avg latency, token cost) and recent-runs table. Lives at [`dashboard/`](dashboard/).
 - [ ] **Phase 5: Portfolio capture.** Architecture diagram, demo video, gallery promotion.
 
 Build playbook: [HANDS-ON.md](HANDS-ON.md) — evening-by-evening from zero.
+
+## Dashboard
+
+A Next.js 16 server-component dashboard ships in [`dashboard/`](dashboard/). It connects directly to the studio Postgres on `:5451`, reads `workflow_runs` across all three workflows, and renders four KPI cards (runs in last 24h / 7d, failures in last 7d, total Anthropic cost in last 7d), three per-workflow stat cards (runs by horizon, success rate, avg latency, cost), and a recent-runs table with status pills, latency, cost, and last error. Server components only, no API routes; one query bundle per render. Empty state is honest: no runs yet, no fake data.
 
 ## Architecture
 

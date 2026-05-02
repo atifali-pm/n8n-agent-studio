@@ -117,6 +117,25 @@ Follow [workflows/03-inbox-ops-agent/README.md](workflows/03-inbox-ops-agent/REA
 
 ---
 
+## Evening 4.5: Dashboard (15 minutes)
+
+The unified Next.js dashboard ships pre-built in `dashboard/`. Boot it once to confirm it sees your Postgres.
+
+```bash
+cd dashboard
+cp .env.example .env.local
+# Edit .env.local: paste the same POSTGRES_PASSWORD that's in /home/atif/projects/n8n-agent-studio/.env
+npm install
+npm run dev
+# Open http://localhost:3000
+```
+
+If you've already run a workflow, you'll see KPIs and recent runs. If you haven't yet, you'll see the honest empty state ("No runs yet").
+
+**Done when:** `localhost:3000` renders without error against your live Postgres.
+
+---
+
 ## Evening 5: Polish and portfolio capture (2 to 3 hours)
 
 1. **Export each workflow** — n8n UI → workflow → menu (three dots) → Download. Save into each workflow's folder as `workflow.json`.

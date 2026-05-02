@@ -1,0 +1,158 @@
+{
+  "name": "02-content-distribution",
+  "nodes": [
+    {
+      "parameters": {
+        "httpMethod": "POST",
+        "path": "content-distribute",
+        "responseMode": "lastNode",
+        "options": {}
+      },
+      "id": "e0000002-0001-0001-0001-000000000001",
+      "name": "Webhook: blog post in",
+      "type": "n8n-nodes-base.webhook",
+      "typeVersion": 2,
+      "position": [120, 350],
+      "webhookId": "content-distribute-wh-001"
+    },
+    {
+      "parameters": {
+        "operation": "executeQuery",
+        "query": "INSERT INTO workflow_runs (workflow_key, trigger_kind, input_summary, status) VALUES ('content-distribution', 'webhook', 'Repurpose blog post into 3 variants', 'running') RETURNING id;",
+        "options": {}
+      },
+      "id": "e0000002-0001-0001-0001-000000000002",
+      "name": "Postgres: start run",
+      "type": "n8n-nodes-base.postgres",
+      "typeVersion": 2.5,
+      "position": [340, 350],
+      "credentials": {
+        "postgres": {
+          "id": "STUDIO_PG_PLACEHOLDER",
+          "name": "Studio Postgres"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "jsCode": "// Webhook payload may arrive shaped as { body: { url, title, body } } or flat.\nconst raw = $('Webhook: blog post in').item.json;\nconst payload = raw.body && typeof raw.body === 'object' ? raw.body : raw;\n\nconst url = String(payload.url || '').trim();\nconst title = String(payload.title || '').trim();\nconst body = String(payload.body || '').trim();\n\nif (!url || !title || !body) {\n  throw new Error(`Missing required field(s). Got url='${url}', title length=${title.length}, body length=${body.length}. Expected POST body { url, title, body }.`);\n}\n\nif (body.length < 200) {\n  throw new Error(`Post body too short (${body.length} chars). At least 200 chars expected.`);\n}\n\nreturn [{ json: { url, title, body, body_truncated: body.slice(0, 8000) } }];"
+      },
+      "id": "e0000002-0001-0001-0001-000000000003",
+      "name": "Normalize input",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [560, 350]
+    },
+    {
+      "parameters": {
+        "jsCode": "const input = $input.first().json;\n\nconst systemPrompt = `You are a content strategist who repurposes long-form blog posts into three platform-tuned variants. Always return a single JSON object exactly matching this schema:\n\n{ \"twitter_thread\": string, \"linkedin_post\": string, \"newsletter_blurb\": string }\n\n- twitter_thread: a single string with 4 to 7 tweets, separated by two newlines (\\n\\n). Each tweet must be 280 characters or less. The first tweet is the hook.\n- linkedin_post: 150 to 250 words, professional tone, ends with a single question to drive engagement. No hashtags.\n- newsletter_blurb: 3 to 5 sentences suitable for pasting into a weekly roundup.\n\nDo not include markdown code fences. Do not add commentary before or after the JSON. Return only the JSON object.`;\n\nconst userMessage = `Title: ${input.title}\\nURL: ${input.url}\\n\\nPost body:\\n${input.body_truncated}`;\n\nconst body = {\n  model: 'claude-sonnet-4-6',\n  max_tokens: 1500,\n  temperature: 0.6,\n  system: systemPrompt,\n  messages: [\n    { role: 'user', content: userMessage },\n    { role: 'assistant', content: '{' }\n  ]\n};\n\nreturn [{ json: { body, normalized: input } }];"
+      },
+      "id": "e0000002-0001-0001-0001-000000000004",
+      "name": "Prepare Claude request",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [780, 350]
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "https://api.anthropic.com/v1/messages",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            { "name": "x-api-key", "value": "={{ $env.ANTHROPIC_API_KEY }}" },
+            { "name": "anthropic-version", "value": "2023-06-01" },
+            { "name": "content-type", "value": "application/json" }
+          ]
+        },
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify($json.body) }}",
+        "options": {
+          "timeout": 60000
+        }
+      },
+      "id": "e0000002-0001-0001-0001-000000000005",
+      "name": "Claude repurpose",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [1000, 350]
+    },
+    {
+      "parameters": {
+        "jsCode": "const claude = $input.first().json;\nconst rawText = (claude && claude.content && claude.content[0] && claude.content[0].text) || '';\n\n// Because the assistant prefill is '{', re-prepend it to reconstruct full JSON.\nlet candidate = '{' + rawText.trim();\n\n// Strip any accidental code fences.\ncandidate = candidate.replace(/^```(?:json)?\\s*/i, '').replace(/\\s*```\\s*$/i, '').trim();\n\nlet parsed;\ntry {\n  parsed = JSON.parse(candidate);\n} catch (e) {\n  throw new Error(`Claude returned non-JSON. First 300 chars: ${candidate.slice(0, 300)}`);\n}\n\nfor (const k of ['twitter_thread', 'linkedin_post', 'newsletter_blurb']) {\n  if (typeof parsed[k] !== 'string' || parsed[k].length < 20) {\n    throw new Error(`Missing or too-short field in Claude output: ${k} (got ${typeof parsed[k]}, length ${parsed[k]?.length})`);\n  }\n}\n\nconst inputTokens = (claude.usage && claude.usage.input_tokens) || 0;\nconst outputTokens = (claude.usage && claude.usage.output_tokens) || 0;\nconst costUsd = (inputTokens * 0.000003) + (outputTokens * 0.000015);\n\nconst normalized = $('Normalize input').item.json;\n\nreturn [{ json: {\n  variants: parsed,\n  source_url: normalized.url,\n  source_title: normalized.title,\n  token_usage: { model: 'claude-sonnet-4-6', input: inputTokens, output: outputTokens, cost_usd: Number(costUsd.toFixed(6)) }\n} }];"
+      },
+      "id": "e0000002-0001-0001-0001-000000000006",
+      "name": "Parse variants",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [1220, 350]
+    },
+    {
+      "parameters": {
+        "jsCode": "const escape = (s) => s == null ? 'NULL' : `'${String(s).replace(/'/g, \"''\")}'`;\nconst d = $input.first().json;\nconst runId = $('Postgres: start run').item.json.id;\n\nconst tokenUsageJson = JSON.stringify(d.token_usage);\nconst outputSummary = `Drafted 3 variants for: ${d.source_title.slice(0, 200)}`;\n\nconst sql = `\nWITH _completed AS (\n  UPDATE workflow_runs\n  SET completed_at = now(),\n      status = 'ok',\n      output_summary = ${escape(outputSummary)},\n      latency_ms = (EXTRACT(EPOCH FROM (now() - started_at)) * 1000)::int,\n      token_usage = ${escape(tokenUsageJson)}::jsonb\n  WHERE id = ${escape(runId)}::uuid\n  RETURNING id\n)\nINSERT INTO content_pieces (workflow_run_id, source_url, source_title, twitter_thread, linkedin_post, newsletter_blurb, status)\nSELECT id, ${escape(d.source_url)}, ${escape(d.source_title)}, ${escape(d.variants.twitter_thread)}, ${escape(d.variants.linkedin_post)}, ${escape(d.variants.newsletter_blurb)}, 'drafted'\nFROM _completed\nRETURNING id;\n`;\n\nreturn [{ json: { sql, summary: outputSummary, ...d } }];"
+      },
+      "id": "e0000002-0001-0001-0001-000000000007",
+      "name": "Build audit SQL",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [1440, 350]
+    },
+    {
+      "parameters": {
+        "operation": "executeQuery",
+        "query": "={{ $json.sql }}",
+        "options": {}
+      },
+      "id": "e0000002-0001-0001-0001-000000000008",
+      "name": "Postgres: write audit",
+      "type": "n8n-nodes-base.postgres",
+      "typeVersion": 2.5,
+      "position": [1660, 350],
+      "credentials": {
+        "postgres": {
+          "id": "STUDIO_PG_PLACEHOLDER",
+          "name": "Studio Postgres"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "assignments": {
+          "assignments": [
+            { "id": "final-0001", "name": "status",      "value": "drafted", "type": "string" },
+            { "id": "final-0002", "name": "source_url",  "value": "={{ $('Parse variants').item.json.source_url }}", "type": "string" },
+            { "id": "final-0003", "name": "source_title","value": "={{ $('Parse variants').item.json.source_title }}", "type": "string" },
+            { "id": "final-0004", "name": "twitter_thread", "value": "={{ $('Parse variants').item.json.variants.twitter_thread }}", "type": "string" },
+            { "id": "final-0005", "name": "linkedin_post",  "value": "={{ $('Parse variants').item.json.variants.linkedin_post }}", "type": "string" },
+            { "id": "final-0006", "name": "newsletter_blurb","value": "={{ $('Parse variants').item.json.variants.newsletter_blurb }}", "type": "string" },
+            { "id": "final-0007", "name": "token_usage", "value": "={{ JSON.stringify($('Parse variants').item.json.token_usage) }}", "type": "string" }
+          ]
+        },
+        "options": {}
+      },
+      "id": "e0000002-0001-0001-0001-000000000009",
+      "name": "Return drafts",
+      "type": "n8n-nodes-base.set",
+      "typeVersion": 3.4,
+      "position": [1880, 350]
+    }
+  ],
+  "pinData": {},
+  "connections": {
+    "Webhook: blog post in":  { "main": [[{ "node": "Postgres: start run", "type": "main", "index": 0 }]] },
+    "Postgres: start run":    { "main": [[{ "node": "Normalize input", "type": "main", "index": 0 }]] },
+    "Normalize input":        { "main": [[{ "node": "Prepare Claude request", "type": "main", "index": 0 }]] },
+    "Prepare Claude request": { "main": [[{ "node": "Claude repurpose", "type": "main", "index": 0 }]] },
+    "Claude repurpose":       { "main": [[{ "node": "Parse variants", "type": "main", "index": 0 }]] },
+    "Parse variants":         { "main": [[{ "node": "Build audit SQL", "type": "main", "index": 0 }]] },
+    "Build audit SQL":        { "main": [[{ "node": "Postgres: write audit", "type": "main", "index": 0 }]] },
+    "Postgres: write audit":  { "main": [[{ "node": "Return drafts", "type": "main", "index": 0 }]] }
+  },
+  "active": false,
+  "settings": { "executionOrder": "v1" },
+  "versionId": "",
+  "meta": { "templateCredsSetupCompleted": false },
+  "tags": [],
+  "id": "wf-content-distribution-001"
+}
