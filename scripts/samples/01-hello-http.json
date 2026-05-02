@@ -1,0 +1,101 @@
+{
+  "name": "01-hello-http",
+  "nodes": [
+    {
+      "parameters": {},
+      "id": "c5f8e1f0-0002-4a3b-9c01-000000000001",
+      "name": "When clicking 'Execute workflow'",
+      "type": "n8n-nodes-base.manualTrigger",
+      "typeVersion": 1,
+      "position": [200, 300]
+    },
+    {
+      "parameters": {
+        "httpMethod": "GET",
+        "path": "hello-http",
+        "responseMode": "lastNode",
+        "options": {}
+      },
+      "id": "c5f8e1f0-0002-4a3b-9c01-000000000005",
+      "name": "Webhook",
+      "type": "n8n-nodes-base.webhook",
+      "typeVersion": 2,
+      "position": [200, 480],
+      "webhookId": "hello-http-wh-001"
+    },
+    {
+      "parameters": {
+        "url": "https://ipinfo.io/json",
+        "options": {}
+      },
+      "id": "c5f8e1f0-0002-4a3b-9c01-000000000002",
+      "name": "Get IP info",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [420, 380]
+    },
+    {
+      "parameters": {
+        "assignments": {
+          "assignments": [
+            {
+              "id": "b1b2c3d4-0002-0002-0002-000000000001",
+              "name": "city",
+              "value": "={{ $json.city }}",
+              "type": "string"
+            },
+            {
+              "id": "b1b2c3d4-0002-0002-0002-000000000002",
+              "name": "country",
+              "value": "={{ $json.country }}",
+              "type": "string"
+            },
+            {
+              "id": "b1b2c3d4-0002-0002-0002-000000000003",
+              "name": "ip",
+              "value": "={{ $json.ip }}",
+              "type": "string"
+            }
+          ]
+        },
+        "options": {}
+      },
+      "id": "c5f8e1f0-0002-4a3b-9c01-000000000003",
+      "name": "Extract fields",
+      "type": "n8n-nodes-base.set",
+      "typeVersion": 3.4,
+      "position": [640, 380]
+    },
+    {
+      "parameters": {
+        "jsCode": "const { city, country, ip } = $input.first().json;\nreturn [{\n  json: {\n    greeting: `Hello from ${city}, ${country}! Your public IP is ${ip}.`,\n    built_at: new Date().toISOString()\n  }\n}];"
+      },
+      "id": "c5f8e1f0-0002-4a3b-9c01-000000000004",
+      "name": "Build greeting",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [860, 380]
+    }
+  ],
+  "pinData": {},
+  "connections": {
+    "When clicking 'Execute workflow'": {
+      "main": [[{ "node": "Get IP info", "type": "main", "index": 0 }]]
+    },
+    "Webhook": {
+      "main": [[{ "node": "Get IP info", "type": "main", "index": 0 }]]
+    },
+    "Get IP info": {
+      "main": [[{ "node": "Extract fields", "type": "main", "index": 0 }]]
+    },
+    "Extract fields": {
+      "main": [[{ "node": "Build greeting", "type": "main", "index": 0 }]]
+    }
+  },
+  "active": true,
+  "settings": { "executionOrder": "v1" },
+  "versionId": "",
+  "meta": { "templateCredsSetupCompleted": true },
+  "tags": [],
+  "id": "2f9259b1-ef6a-447f-9007-95b845b39728"
+}

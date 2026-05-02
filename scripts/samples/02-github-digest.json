@@ -1,0 +1,131 @@
+{
+  "name": "01-github-digest",
+  "nodes": [
+    {
+      "parameters": {
+        "rule": {
+          "interval": [
+            { "field": "cronExpression", "expression": "0 9 * * 1-5" }
+          ]
+        }
+      },
+      "id": "d0000001-0001-0001-0001-000000000001",
+      "name": "Schedule: 9am weekdays",
+      "type": "n8n-nodes-base.scheduleTrigger",
+      "typeVersion": 1.2,
+      "position": [120, 260]
+    },
+    {
+      "parameters": {
+        "httpMethod": "GET",
+        "path": "github-digest",
+        "responseMode": "lastNode",
+        "options": {}
+      },
+      "id": "d0000001-0001-0001-0001-000000000002",
+      "name": "Webhook (manual run)",
+      "type": "n8n-nodes-base.webhook",
+      "typeVersion": 2,
+      "position": [120, 440],
+      "webhookId": "github-digest-wh-001"
+    },
+    {
+      "parameters": {
+        "jsCode": "const repos = ($env.GITHUB_REPOS || 'n8n-io/n8n').split(',').map(s => s.trim()).filter(Boolean);\nconst token = $env.GITHUB_TOKEN;\nif (!token) throw new Error('GITHUB_TOKEN is empty. Fill it in .env and restart n8n.');\n\nconst now = new Date();\nconst yStart = new Date(now); yStart.setUTCDate(now.getUTCDate() - 1); yStart.setUTCHours(0,0,0,0);\nconst yEnd   = new Date(now); yEnd.setUTCHours(0,0,0,0);\nconst since = yStart.toISOString();\nconst until = yEnd.toISOString();\n\nconst headers = {\n  Authorization: `Bearer ${token}`,\n  'User-Agent': 'n8n-agent-studio',\n  Accept: 'application/vnd.github+json'\n};\n\nconst get = (url) => this.helpers.httpRequest({ method: 'GET', url, headers, json: true });\n\nconst results = [];\nfor (const repo of repos) {\n  try {\n    const [commits, prs, issues] = await Promise.all([\n      get(`https://api.github.com/repos/${repo}/commits?since=${since}&until=${until}&per_page=30`),\n      get(`https://api.github.com/repos/${repo}/pulls?state=closed&sort=updated&direction=desc&per_page=30`),\n      get(`https://api.github.com/repos/${repo}/issues?state=open&sort=created&direction=desc&per_page=30&since=${since}`)\n    ]);\n    const mergedPrs = (Array.isArray(prs) ? prs : []).filter(p => p.merged_at && p.merged_at >= since && p.merged_at < until);\n    const realIssues = (Array.isArray(issues) ? issues : []).filter(i => !i.pull_request && i.created_at >= since && i.created_at < until);\n    results.push({\n      repo,\n      commits: (Array.isArray(commits) ? commits : []).map(c => ({ sha: c.sha.slice(0,7), msg: (c.commit.message || '').split('\\n')[0], author: c.commit.author && c.commit.author.name })),\n      prs: mergedPrs.map(p => ({ num: p.number, title: p.title, author: p.user && p.user.login })),\n      issues: realIssues.map(i => ({ num: i.number, title: i.title, author: i.user && i.user.login }))\n    });\n  } catch (e) {\n    results.push({ repo, error: String(e.message || e).slice(0,200), commits: [], prs: [], issues: [] });\n  }\n}\n\nreturn [{ json: { for_date: since.slice(0,10), window_start: since, window_end: until, repos: results, totals: {\n  repos_scanned: results.length,\n  commits: results.reduce((a,r)=>a+r.commits.length,0),\n  prs: results.reduce((a,r)=>a+r.prs.length,0),\n  issues: results.reduce((a,r)=>a+r.issues.length,0)\n} } }];"
+      },
+      "id": "d0000001-0001-0001-0001-000000000004",
+      "name": "Fetch GitHub activity",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [340, 350]
+    },
+    {
+      "parameters": {
+        "jsCode": "const d = $input.first().json;\nconst lines = [`*GitHub Digest for ${d.for_date}*`, ''];\nlines.push(`Scanned ${d.totals.repos_scanned} repos → ${d.totals.commits} commits, ${d.totals.prs} merged PRs, ${d.totals.issues} new issues.`, '');\nfor (const r of d.repos) {\n  lines.push(`*${r.repo}*`);\n  if (r.error) { lines.push(`  _error: ${r.error}_`, ''); continue; }\n  if (!r.commits.length && !r.prs.length && !r.issues.length) { lines.push('  _no activity_', ''); continue; }\n  if (r.commits.length) {\n    lines.push(`  commits (${r.commits.length}):`);\n    for (const c of r.commits.slice(0,5)) lines.push(`    \\`${c.sha}\\` ${c.msg} — ${c.author || 'unknown'}`);\n    if (r.commits.length > 5) lines.push(`    … and ${r.commits.length - 5} more`);\n  }\n  if (r.prs.length) {\n    lines.push(`  merged PRs (${r.prs.length}):`);\n    for (const p of r.prs.slice(0,5)) lines.push(`    #${p.num} ${p.title} — ${p.author}`);\n  }\n  if (r.issues.length) {\n    lines.push(`  new issues (${r.issues.length}):`);\n    for (const i of r.issues.slice(0,5)) lines.push(`    #${i.num} ${i.title} — ${i.author}`);\n  }\n  lines.push('');\n}\nreturn [{ json: { text: lines.join('\\n'), for_date: d.for_date, totals: d.totals, repos: d.repos } }];"
+      },
+      "id": "d0000001-0001-0001-0001-000000000005",
+      "name": "Format Slack digest",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [560, 350]
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": { "caseSensitive": true, "leftValue": "", "typeValidation": "loose", "version": 2 },
+          "conditions": [
+            {
+              "id": "cond-slack-url",
+              "leftValue": "={{ $env.SLACK_WEBHOOK_URL }}",
+              "rightValue": "",
+              "operator": { "type": "string", "operation": "notEmpty", "singleValue": true }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      },
+      "id": "d0000001-0001-0001-0001-000000000009",
+      "name": "Slack configured?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2,
+      "position": [780, 350]
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "={{ $env.SLACK_WEBHOOK_URL }}",
+        "sendHeaders": true,
+        "headerParameters": { "parameters": [ { "name": "Content-Type", "value": "application/json" } ] },
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify({ text: $json.text }) }}",
+        "options": {}
+      },
+      "id": "d0000001-0001-0001-0001-000000000006",
+      "name": "Post to Slack",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [1000, 270],
+      "onError": "continueRegularOutput"
+    },
+    {
+      "parameters": {
+        "assignments": {
+          "assignments": [
+            { "id": "final-0001", "name": "for_date", "value": "={{ $('Format Slack digest').item.json.for_date }}", "type": "string" },
+            { "id": "final-0002", "name": "totals",   "value": "={{ JSON.stringify($('Format Slack digest').item.json.totals) }}", "type": "string" },
+            { "id": "final-0003", "name": "slack_posted", "value": "={{ $env.SLACK_WEBHOOK_URL ? 'yes' : 'no (SLACK_WEBHOOK_URL empty)' }}", "type": "string" },
+            { "id": "final-0004", "name": "digest",   "value": "={{ $('Format Slack digest').item.json.text }}", "type": "string" }
+          ]
+        },
+        "options": {}
+      },
+      "id": "d0000001-0001-0001-0001-00000000000a",
+      "name": "Return digest",
+      "type": "n8n-nodes-base.set",
+      "typeVersion": 3.4,
+      "position": [1220, 350]
+    }
+  ],
+  "pinData": {},
+  "connections": {
+    "Schedule: 9am weekdays": { "main": [[{ "node": "Fetch GitHub activity", "type": "main", "index": 0 }]] },
+    "Webhook (manual run)":   { "main": [[{ "node": "Fetch GitHub activity", "type": "main", "index": 0 }]] },
+    "Fetch GitHub activity":  { "main": [[{ "node": "Format Slack digest", "type": "main", "index": 0 }]] },
+    "Format Slack digest":    { "main": [[{ "node": "Slack configured?",   "type": "main", "index": 0 }]] },
+    "Slack configured?": {
+      "main": [
+        [{ "node": "Post to Slack",  "type": "main", "index": 0 }],
+        [{ "node": "Return digest",  "type": "main", "index": 0 }]
+      ]
+    },
+    "Post to Slack": { "main": [[{ "node": "Return digest", "type": "main", "index": 0 }]] }
+  },
+  "active": true,
+  "settings": { "executionOrder": "v1" },
+  "versionId": "",
+  "meta": { "templateCredsSetupCompleted": true },
+  "tags": [],
+  "id": "b0000001-0001-0001-0001-000000000001"
+}

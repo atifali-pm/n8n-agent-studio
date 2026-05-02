@@ -1,0 +1,23 @@
+.env
+.env.local
+.env.*.local
+
+# Runtime data (we never commit volumes)
+data/
+*.log
+
+# OS and editor junk
+.DS_Store
+Thumbs.db
+*.swp
+.vscode/
+.idea/
+
+# Node / Next.js (for any future dashboard)
+node_modules/
+.next/
+dist/
+build/
+
+# Screenshots source captures (we promote clean ones to portfolio)
+workflows/**/screenshots/raw/
