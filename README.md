@@ -43,6 +43,8 @@ A Next.js 16 server-component dashboard ships in [`dashboard/`](dashboard/). It 
 
 ## Architecture
 
+![Architecture: three triggers fanning into three workflows, every run audited into a shared Postgres table with per-workflow extension tables, all surfaced by one Next.js dashboard.](screenshots/00-architecture.png)
+
 ```
 [Cron]      [Webhook/RSS]  [Gmail trigger]
    |             |              |

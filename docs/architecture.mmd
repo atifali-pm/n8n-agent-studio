@@ -1,0 +1,38 @@
+flowchart TB
+    classDef trigger fill:#1e293b,stroke:#67e8f9,stroke-width:2px,color:#f8fafc
+    classDef workflow fill:#0f172a,stroke:#a78bfa,stroke-width:2px,color:#f8fafc
+    classDef audit fill:#082f49,stroke:#38bdf8,stroke-width:2px,color:#f8fafc
+    classDef detail fill:#0c4a6e,stroke:#7dd3fc,stroke-width:1.5px,color:#f8fafc
+    classDef dash fill:#164e63,stroke:#22d3ee,stroke-width:2px,color:#f8fafc
+
+    T1[Cron weekday 09:00]:::trigger
+    T2[Webhook or RSS]:::trigger
+    T3[Gmail new message]:::trigger
+
+    W1[Workflow 1<br/>GitHub Activity Digest]:::workflow
+    W2[Workflow 2<br/>Content Distribution Agent]:::workflow
+    W3[Workflow 3<br/>Inbox Ops Agent<br/>AI Agent + 4 typed tools]:::workflow
+
+    AUDIT[(workflow_runs<br/>shared audit: status, latency, tokens, cost, raw)]:::audit
+    D1[(github_digests)]:::detail
+    D2[(content_pieces)]:::detail
+    D3[(inbox_runs<br/>tools_called trace)]:::detail
+
+    DASH[Unified Dashboard<br/>Next.js 16 server components]:::dash
+
+    T1 --> W1
+    T2 --> W2
+    T3 --> W3
+
+    W1 --> AUDIT
+    W2 --> AUDIT
+    W3 --> AUDIT
+
+    W1 -.detail.-> D1
+    W2 -.detail.-> D2
+    W3 -.detail.-> D3
+
+    AUDIT --> DASH
+    D1 -.join.-> DASH
+    D2 -.join.-> DASH
+    D3 -.join.-> DASH
