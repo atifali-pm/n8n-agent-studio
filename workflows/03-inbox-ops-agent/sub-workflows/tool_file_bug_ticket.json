@@ -1,0 +1,71 @@
+{
+  "name": "tool_file_bug_ticket",
+  "nodes": [
+    {
+      "parameters": {
+        "inputSource": "passthrough"
+      },
+      "id": "f0000003-b001-0001-0001-000000000001",
+      "name": "When called by AI Agent",
+      "type": "n8n-nodes-base.executeWorkflowTrigger",
+      "typeVersion": 1.1,
+      "position": [200, 300]
+    },
+    {
+      "parameters": {
+        "jsCode": "const input = $input.first().json;\nconst title          = String(input.title || '').trim();\nconst description    = String(input.description || '').trim();\nconst reporter_email = String(input.reporter_email || '').trim();\n\nif (!title)       throw new Error('file_bug_ticket requires { title: string }');\nif (!description) throw new Error('file_bug_ticket requires { description: string }');\n\nconst teamId = $env.LINEAR_TEAM_ID;\nconst apiKey = $env.LINEAR_API_KEY;\nif (!teamId) throw new Error('LINEAR_TEAM_ID env var is empty. See .env.example for the curl to fetch your team ID.');\nif (!apiKey) throw new Error('LINEAR_API_KEY env var is empty.');\n\nconst fullDescription = reporter_email\n  ? `${description}\\n\\n---\\nReported by: ${reporter_email}`\n  : description;\n\nconst graphqlBody = {\n  query: 'mutation IssueCreate($input: IssueCreateInput!) { issueCreate(input: $input) { success issue { id identifier url title } } }',\n  variables: { input: { teamId, title, description: fullDescription } }\n};\n\nreturn [{ json: { graphqlBody, title, description: fullDescription, reporter_email } }];"
+      },
+      "id": "f0000003-b001-0001-0001-000000000002",
+      "name": "Validate input",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [420, 300]
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "https://api.linear.app/graphql",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            { "name": "Authorization", "value": "={{ $env.LINEAR_API_KEY }}" },
+            { "name": "Content-Type",  "value": "application/json" }
+          ]
+        },
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify($json.graphqlBody) }}",
+        "options": {
+          "timeout": 30000
+        }
+      },
+      "id": "f0000003-b001-0001-0001-000000000003",
+      "name": "Linear: issueCreate",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [640, 300]
+    },
+    {
+      "parameters": {
+        "jsCode": "const resp = $input.first().json;\nconst input = $('Validate input').item.json;\n\nif (resp.errors && resp.errors.length) {\n  throw new Error(`Linear GraphQL error: ${JSON.stringify(resp.errors).slice(0, 400)}`);\n}\n\nconst issue = resp.data && resp.data.issueCreate && resp.data.issueCreate.issue;\nif (!issue) {\n  throw new Error(`Linear issueCreate returned no issue. Raw: ${JSON.stringify(resp).slice(0, 400)}`);\n}\n\nreturn [{ json: {\n  filed: true,\n  ticket_id: issue.id,\n  ticket_identifier: issue.identifier,\n  ticket_url: issue.url,\n  title: issue.title,\n  reporter_email: input.reporter_email\n} }];"
+      },
+      "id": "f0000003-b001-0001-0001-000000000004",
+      "name": "Wrap result",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [860, 300]
+    }
+  ],
+  "pinData": {},
+  "connections": {
+    "When called by AI Agent": { "main": [[{ "node": "Validate input", "type": "main", "index": 0 }]] },
+    "Validate input":          { "main": [[{ "node": "Linear: issueCreate", "type": "main", "index": 0 }]] },
+    "Linear: issueCreate":     { "main": [[{ "node": "Wrap result", "type": "main", "index": 0 }]] }
+  },
+  "active": false,
+  "settings": { "executionOrder": "v1" },
+  "versionId": "",
+  "meta": { "templateCredsSetupCompleted": false },
+  "tags": [],
+  "id": "wf-tool-file-bug-001"
+}

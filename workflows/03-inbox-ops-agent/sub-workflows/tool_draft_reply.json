@@ -1,0 +1,70 @@
+{
+  "name": "tool_draft_reply",
+  "nodes": [
+    {
+      "parameters": {
+        "inputSource": "passthrough"
+      },
+      "id": "f0000003-d001-0001-0001-000000000001",
+      "name": "When called by AI Agent",
+      "type": "n8n-nodes-base.executeWorkflowTrigger",
+      "typeVersion": 1.1,
+      "position": [200, 300]
+    },
+    {
+      "parameters": {
+        "jsCode": "const input = $input.first().json;\nconst to_email        = String(input.to_email || '').trim();\nconst subject         = String(input.subject || '').trim();\nconst body            = String(input.body || '').trim();\nconst source_email_id = String(input.source_email_id || '').trim();\n\nif (!to_email)        throw new Error('draft_reply requires { to_email: string }');\nif (!subject)         throw new Error('draft_reply requires { subject: string }');\nif (!body)            throw new Error('draft_reply requires { body: string }');\n\nconst replySubject = subject.toLowerCase().startsWith('re:') ? subject : `Re: ${subject}`;\n\nreturn [{ json: { to_email, subject: replySubject, body, source_email_id, original_subject: subject } }];"
+      },
+      "id": "f0000003-d001-0001-0001-000000000002",
+      "name": "Validate input",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [420, 300]
+    },
+    {
+      "parameters": {
+        "resource": "draft",
+        "subject": "={{ $json.subject }}",
+        "emailType": "text",
+        "message": "={{ $json.body }}",
+        "options": {
+          "sendTo": "={{ $json.to_email }}",
+          "threadId": "={{ $json.source_email_id }}"
+        }
+      },
+      "id": "f0000003-d001-0001-0001-000000000003",
+      "name": "Gmail: create draft",
+      "type": "n8n-nodes-base.gmail",
+      "typeVersion": 2.1,
+      "position": [640, 300],
+      "credentials": {
+        "gmailOAuth2": {
+          "id": "STUDIO_GMAIL_PLACEHOLDER",
+          "name": "Studio Gmail OAuth2"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "jsCode": "const result = $input.first().json;\nconst input = $('Validate input').item.json;\nreturn [{ json: {\n  draft_id: result.id || result.draftId || null,\n  thread_id: result.threadId || input.source_email_id || null,\n  to_email: input.to_email,\n  subject: input.subject,\n  preview: input.body.slice(0, 240),\n  created: !!(result.id || result.draftId)\n} }];"
+      },
+      "id": "f0000003-d001-0001-0001-000000000004",
+      "name": "Wrap result",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [860, 300]
+    }
+  ],
+  "pinData": {},
+  "connections": {
+    "When called by AI Agent": { "main": [[{ "node": "Validate input", "type": "main", "index": 0 }]] },
+    "Validate input":          { "main": [[{ "node": "Gmail: create draft", "type": "main", "index": 0 }]] },
+    "Gmail: create draft":     { "main": [[{ "node": "Wrap result", "type": "main", "index": 0 }]] }
+  },
+  "active": false,
+  "settings": { "executionOrder": "v1" },
+  "versionId": "",
+  "meta": { "templateCredsSetupCompleted": false },
+  "tags": [],
+  "id": "wf-tool-draft-reply-001"
+}

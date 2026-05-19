@@ -1,0 +1,65 @@
+{
+  "name": "tool_search_kb",
+  "nodes": [
+    {
+      "parameters": {
+        "inputSource": "passthrough"
+      },
+      "id": "f0000003-s001-0001-0001-000000000001",
+      "name": "When called by AI Agent",
+      "type": "n8n-nodes-base.executeWorkflowTrigger",
+      "typeVersion": 1.1,
+      "position": [200, 300]
+    },
+    {
+      "parameters": {
+        "jsCode": "const input = $input.first().json;\nconst query = String(input.query || '').trim();\nif (!query) {\n  throw new Error('search_kb requires { query: string } in the tool input.');\n}\nconst escape = (s) => `'${String(s).replace(/'/g, \"''\")}'`;\nconst q = escape(query);\nconst sql = `\nSELECT id, title, body, tags,\n       ts_rank(to_tsvector('english', title || ' ' || body), plainto_tsquery('english', ${q})) AS rank\nFROM knowledge_base\nWHERE to_tsvector('english', title || ' ' || body) @@ plainto_tsquery('english', ${q})\nORDER BY rank DESC\nLIMIT 3;\n`;\nreturn [{ json: { sql, query } }];"
+      },
+      "id": "f0000003-s001-0001-0001-000000000002",
+      "name": "Build SQL",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [420, 300]
+    },
+    {
+      "parameters": {
+        "operation": "executeQuery",
+        "query": "={{ $json.sql }}",
+        "options": {}
+      },
+      "id": "f0000003-s001-0001-0001-000000000003",
+      "name": "Postgres: FTS knowledge_base",
+      "type": "n8n-nodes-base.postgres",
+      "typeVersion": 2.5,
+      "position": [640, 300],
+      "credentials": {
+        "postgres": {
+          "id": "STUDIO_PG_PLACEHOLDER",
+          "name": "Studio Postgres"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "jsCode": "const rows = $input.all();\nconst query = $('Build SQL').item.json.query;\nconst results = rows.map(r => ({\n  id: r.json.id,\n  title: r.json.title,\n  body: r.json.body,\n  tags: r.json.tags || [],\n  rank: typeof r.json.rank === 'number' ? Number(r.json.rank.toFixed(4)) : r.json.rank\n}));\nreturn [{ json: { query, result_count: results.length, results } }];"
+      },
+      "id": "f0000003-s001-0001-0001-000000000004",
+      "name": "Wrap results",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [860, 300]
+    }
+  ],
+  "pinData": {},
+  "connections": {
+    "When called by AI Agent":      { "main": [[{ "node": "Build SQL", "type": "main", "index": 0 }]] },
+    "Build SQL":                    { "main": [[{ "node": "Postgres: FTS knowledge_base", "type": "main", "index": 0 }]] },
+    "Postgres: FTS knowledge_base": { "main": [[{ "node": "Wrap results", "type": "main", "index": 0 }]] }
+  },
+  "active": false,
+  "settings": { "executionOrder": "v1" },
+  "versionId": "",
+  "meta": { "templateCredsSetupCompleted": false },
+  "tags": [],
+  "id": "wf-tool-search-kb-001"
+}

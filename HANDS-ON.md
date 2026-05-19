@@ -23,7 +23,6 @@ Edit `.env` and set real values for:
 
 - `N8N_ENCRYPTION_KEY` — generate with `openssl rand -hex 32`
 - `POSTGRES_PASSWORD` — any long random string
-- `N8N_BASIC_AUTH_PASSWORD` — any password you will remember
 
 Then:
 
@@ -32,7 +31,9 @@ docker compose up -d
 docker compose logs -f n8n     # watch until you see "Editor is now accessible"
 ```
 
-Open http://localhost:5678 and log in with the basic auth creds from `.env`. On first load n8n asks you to create an owner account. Use any email and a password you will remember; this account only lives in your local Postgres.
+On first visit to http://localhost:5678 the UI redirects to `/setup` to create an owner account (email + password). If you ever need to re-onboard, run `docker exec n8n-studio n8n user-management:reset`.
+
+Open http://localhost:5678. On first load n8n redirects to `/setup` to create an owner account; use any email and a password you will remember. This account lives in your local Postgres only.
 
 **Verify Postgres schema loaded:**
 
@@ -77,17 +78,21 @@ Add a second workflow, `hello-http`:
 
 You have now used: trigger, HTTP, data transformation, code node. That is 80% of what any workflow does.
 
-### Step 0.5 — Configure the Anthropic credential (10 minutes)
+### Step 0.5 — LLM API key (5 minutes)
 
-Settings (bottom-left) → Credentials → New → search "Anthropic". Paste your `ANTHROPIC_API_KEY`. Save. The credential is now available to every workflow that needs Claude.
+The shipped workflows call **Google Gemini 2.5 Flash** directly via the n8n HTTP Request node, reading `$env.GEMINI_API_KEY` from the container environment. No n8n credential is required for this path.
+
+1. Get a key at [aistudio.google.com](https://aistudio.google.com/app/apikey) → "Get API key" (free tier, no credit card).
+2. Paste it into `.env` next to `GEMINI_API_KEY=`.
+3. `docker compose up -d` to push the new env into the n8n container.
 
 **Done when:**
 
 - `docker compose ps` shows both services healthy
-- You can reach http://localhost:5678 and log in
+- You can reach http://localhost:5678 and complete `/setup`
 - `\dt` inside Postgres shows 6 tables
 - You executed both `hello-world` and `hello-http` successfully
-- The Anthropic credential is saved
+- `docker exec n8n-studio printenv GEMINI_API_KEY` returns a non-empty value
 
 Save and close; take a break. Evening 1 starts fresh.
 
@@ -162,7 +167,7 @@ git commit -m "Initial commit: three-workflow n8n agent studio"
 
 3. **Gmail OAuth on localhost.** Google OAuth requires `https` for most scopes or a verified redirect URI. For local dev, use http://localhost:5678/rest/oauth2-credential/callback and add it as an authorized redirect URI in your Google Cloud console. You may need to add your email as a test user.
 
-4. **n8n credential vs env var.** API keys in n8n credentials are per-node; env vars in docker-compose are per-container. For workflow secrets (Claude, GitHub, Slack, Linear), use n8n credentials. For stack config (DB password, encryption key, basic auth), use env vars.
+4. **n8n credential vs env var.** Two paths for API keys: (a) per-node n8n credentials in the UI (good for OAuth flows like Gmail) or (b) container env vars exposed via `$env.X` from inside Code/HTTP nodes. The shipped workflows use env vars for Gemini/GitHub/Slack/Linear because env vars survive workflow JSON exports cleanly; only Gmail OAuth (Workflow 3) needs the n8n credential UI.
 
 5. **Workflow JSON export drops credentials.** Expected and correct. Credentials are machine-specific; the JSON only stores credential *names*. When re-importing, n8n will prompt you to map credentials.
 
@@ -172,6 +177,7 @@ git commit -m "Initial commit: three-workflow n8n agent studio"
 |---|---|---|
 | n8n can't start, `encryption key mismatch` | `.env` changed after first boot | `docker compose down -v` (wipes data) and start over, OR restore original key |
 | Schema not present in Postgres | containers came up once without init SQL | `docker compose down -v && docker compose up -d` |
-| Claude node returns 401 | API key wrong or credential not saved | regenerate at console.anthropic.com, re-paste into credential |
+| Gemini HTTP node returns 401/403 | `GEMINI_API_KEY` empty inside the container | regenerate at [aistudio.google.com](https://aistudio.google.com/app/apikey), paste in `.env`, `docker compose up -d` to refresh |
+| Gemini HTTP node returns 429 with `limit: 0` | account not entitled to free tier on the model | switch to `gemini-2.5-flash` (current free tier) or use a different Google account |
 | GitHub API returns 401/403 | PAT expired or missing `repo` scope | regenerate at github.com/settings/tokens, scope `repo` (or `public_repo` for public only) |
 | Slack message never arrives | webhook URL wrong or channel disabled | test webhook with `curl -X POST $SLACK_WEBHOOK_URL -d '{"text":"test"}'` |

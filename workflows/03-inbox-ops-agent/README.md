@@ -81,6 +81,17 @@ returning id;
 
 Tools are separate workflows that the AI Agent node calls. Create each as its own workflow, save, then reference by ID in the main workflow's AI Agent tools config.
 
+> **Pre-built JSONs in [sub-workflows/](sub-workflows/).** All four are authored and ready to import (Workflows → Import from File). On import n8n will prompt to remap two credentials — `Studio Postgres` for the two SQL tools, `Studio Gmail OAuth2` for the draft tool. The Linear tool reads `$env.LINEAR_API_KEY` and `$env.LINEAR_TEAM_ID` directly so no n8n credential is needed.
+>
+> | File | Purpose | Credential | Notable env |
+> |---|---|---|---|
+> | `tool_lookup_customer.json` | `SELECT` against `customers` by email | Studio Postgres | — |
+> | `tool_search_kb.json` | Postgres FTS over `knowledge_base`, top 3 hits | Studio Postgres | — |
+> | `tool_draft_reply.json` | Creates a Gmail draft, threaded via `source_email_id` | Studio Gmail OAuth2 | — |
+> | `tool_file_bug_ticket.json` | Linear `issueCreate` GraphQL mutation | (none) | `LINEAR_API_KEY`, `LINEAR_TEAM_ID` |
+>
+> Each ends with a "Wrap result" Code node so the JSON the AI Agent sees is a clean, predictable shape. Test each sub-workflow standalone (manual Execute with pinned input) before wiring into the agent. The descriptions below are kept as the canonical spec — useful if you want to rebuild from scratch instead of importing.
+
 #### Tool A — `tool_lookup_customer`
 
 New workflow. **Execute Workflow Trigger** → expects input `{ email: string }`.

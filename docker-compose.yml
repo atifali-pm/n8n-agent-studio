@@ -40,17 +40,17 @@ services:
       N8N_PROTOCOL: http
       WEBHOOK_URL: http://localhost:5678/
       GENERIC_TIMEZONE: ${TZ:-UTC}
-      N8N_BASIC_AUTH_ACTIVE: "true"
-      N8N_BASIC_AUTH_USER: ${N8N_BASIC_AUTH_USER}
-      N8N_BASIC_AUTH_PASSWORD: ${N8N_BASIC_AUTH_PASSWORD}
       N8N_LOG_LEVEL: info
       # Expose workflow secrets into Code nodes via $env.*
       # Allow-list any env vars workflows may read:
       N8N_BLOCK_ENV_ACCESS_IN_NODE: "false"
+      ANTHROPIC_API_KEY: ${ANTHROPIC_API_KEY:-}
+      GEMINI_API_KEY: ${GEMINI_API_KEY:-}
       GITHUB_TOKEN: ${GITHUB_TOKEN:-}
       SLACK_WEBHOOK_URL: ${SLACK_WEBHOOK_URL:-}
       RSS_FEED_URL: ${RSS_FEED_URL:-}
       LINEAR_API_KEY: ${LINEAR_API_KEY:-}
+      LINEAR_TEAM_ID: ${LINEAR_TEAM_ID:-}
       GITHUB_REPOS: ${GITHUB_REPOS:-n8n-io/n8n}
     volumes:
       - n8n_data:/home/node/.n8n

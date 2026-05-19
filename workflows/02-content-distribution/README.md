@@ -2,13 +2,15 @@
 
 ## What it does
 
-Accepts a blog post (via RSS new-item trigger or a webhook with `{url, title, body}`). Claude reads the post and produces three platform-tuned variants in a single structured call:
+Accepts a blog post (via RSS new-item trigger or a webhook with `{url, title, body}`). An LLM reads the post and produces three platform-tuned variants in a single structured call:
 
 - **Twitter/X thread** — 4 to 7 tweets, first tweet is the hook
 - **LinkedIn post** — 150 to 250 words, professional tone, ends with a CTA
 - **Newsletter blurb** — 3 to 5 sentences suitable for pasting into a weekly roundup
 
 All three drafts land in `content_pieces` (Postgres) with status `drafted`. For a paying client you would also push to Buffer/Typefully/Notion; for the portfolio demo, Postgres + a review page is enough.
+
+> **Shipped JSON:** [workflow.json](workflow.json) calls **Google Gemini 2.5 Flash** with a `responseSchema` for guaranteed valid JSON output (no fence-stripping, no prefill hack). Reads `$env.GEMINI_API_KEY` directly. The build steps below were originally written for the n8n Anthropic node and serve as a structural reference; adapt the LLM call section to whichever provider you choose if you rebuild from scratch.
 
 ## Buyer pain this solves
 
@@ -17,14 +19,14 @@ Solo content creators and small marketing teams spending 2 to 4 hours per week r
 ## Concepts you will learn
 
 - Webhook trigger (and RSS trigger as an alternative)
-- Claude structured output with a JSON schema
+- Structured LLM output via JSON schema enforcement
 - Parsing JSON output safely
 - Multi-destination write (Postgres multiple-row insert vs. three inserts)
 - Error handling for LLM output parsing failures
 
 ## Prerequisites
 
-- Anthropic API key (already configured in Evening 0)
+- Google AI Studio API key in `.env` as `GEMINI_API_KEY` (free tier, no credit card)
 - Postgres credential (already configured in Workflow 1)
 - Either a real RSS feed, or you will use the webhook variant below
 
@@ -202,17 +204,15 @@ Wire a **Slack** (HTTP Request) node from the red port to post the failure.
 
 ### Step 10 — Test with curl
 
-Activate the workflow (top-right toggle). Then:
+Activate the workflow (top-right toggle). A reusable fixture lives at [test-payload.json](test-payload.json) — body is 950+ chars so it clears the Normalize step's 200-char minimum:
 
 ```bash
 curl -X POST http://localhost:5678/webhook/content-distribute \
   -H 'Content-Type: application/json' \
-  -d '{
-    "url": "https://example.com/blog/ship-fast",
-    "title": "Why We Ship Every Friday",
-    "body": "We rewrote our deploy pipeline in six weeks. The goal was simple: let any engineer ship to prod in under five minutes. Here is what we changed and what we learned along the way...[paste more content]..."
-  }'
+  --data-binary @workflows/02-content-distribution/test-payload.json
 ```
+
+Run from the repo root. While debugging in the editor, swap `/webhook/` for `/webhook-test/` to use the Test URL.
 
 ### Step 11 — Inspect
 

@@ -2,7 +2,9 @@
 
 ## What it does
 
-Every weekday at 09:00 local time, scans a configured list of GitHub repos for the previous day's activity (commits, merged PRs, opened issues). Claude summarizes the raw activity into a one-paragraph narrative plus a bulleted list. Posts a formatted message to a Slack channel and writes one row to `workflow_runs` and one to `github_digests`.
+Every weekday at 09:00 local time, scans a configured list of GitHub repos for the previous day's activity (commits, merged PRs, opened issues). An LLM summarizes the raw activity into a one-paragraph narrative plus a bulleted list. Posts a formatted message to a Slack channel and writes one row to `workflow_runs` and one to `github_digests`.
+
+> **Shipped JSON:** [workflow.json](workflow.json) calls **Google Gemini 2.5 Flash** directly via HTTP (free tier, no n8n credential needed; reads `$env.GEMINI_API_KEY`). The build steps below describe the structural pattern using the n8n Anthropic node — adapt the system prompt and provider URL to whichever LLM you choose if you rebuild from scratch.
 
 ## Buyer pain this solves
 
@@ -13,7 +15,7 @@ Team leads who want daily visibility into what their dev team shipped without ru
 - Schedule (Cron) trigger
 - HTTP Request with auth
 - Data transformation: aggregating arrays across multiple API calls
-- Claude API call (single-shot, no tool use)
+- LLM API call (single-shot, no tool use)
 - Slack incoming webhook
 - Postgres insert (the audit write)
 - Error branch with a Slack alert
@@ -23,6 +25,7 @@ Team leads who want daily visibility into what their dev team shipped without ru
 - GitHub Personal Access Token with `repo` or `public_repo` scope — create at https://github.com/settings/tokens
 - A Slack incoming webhook URL — create at https://api.slack.com/apps → your app → Incoming Webhooks
 - The list of repos you want scanned (format: `owner/name`)
+- A Google AI Studio API key — get at [aistudio.google.com](https://aistudio.google.com/app/apikey) (free, no credit card)
 
 ## Build steps
 
@@ -229,11 +232,17 @@ Test live: temporarily change the cron to `*/5 * * * *` (every 5 minutes) for on
 
 ## Screenshots to capture (for portfolio)
 
-1. Canvas view showing all nodes wired (the whole workflow)
-2. Claude node config panel showing the system prompt
-3. Successful execution view with all nodes green
-4. A real Slack message in your channel
-5. Postgres result: `select * from github_digests order by for_date desc limit 5;`
+1. **`01-canvas-all-green.png`** — full canvas after a successful run, every node green
+2. **`02-gemini-call.png`** — `Gemini summary` node panel with URL/headers/output expanded
+3. **`03-audit-rows.png`** — terminal `select` from `workflow_runs` showing status, latency, token_usage
+4. **`04-digest-row.png`** — terminal `select` from `github_digests` showing repos/commits/PRs/issues counts
+5. **`05-dashboard.png`** — live dashboard at http://localhost:3000 with the populated KPI tiles + recent run
+
+Optional bonuses for stronger Upwork/LinkedIn hooks:
+- The `Build audit SQL` Code node showing the CTE-based UPDATE+UPSERT pattern
+- The `Fetch GitHub activity` Code node showing the parallel fetch with try/catch
+
+If you have a Slack webhook later, capture a real digest message in a channel — replaces shot #4 in the recommended portfolio set.
 
 Save raw PNGs to `screenshots/raw/`, promote the best ones to `screenshots/` (clean crops).
 

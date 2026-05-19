@@ -45,10 +45,10 @@
     },
     {
       "parameters": {
-        "jsCode": "const input = $input.first().json;\n\nconst systemPrompt = `You are a content strategist who repurposes long-form blog posts into three platform-tuned variants. Always return a single JSON object exactly matching this schema:\n\n{ \"twitter_thread\": string, \"linkedin_post\": string, \"newsletter_blurb\": string }\n\n- twitter_thread: a single string with 4 to 7 tweets, separated by two newlines (\\n\\n). Each tweet must be 280 characters or less. The first tweet is the hook.\n- linkedin_post: 150 to 250 words, professional tone, ends with a single question to drive engagement. No hashtags.\n- newsletter_blurb: 3 to 5 sentences suitable for pasting into a weekly roundup.\n\nDo not include markdown code fences. Do not add commentary before or after the JSON. Return only the JSON object.`;\n\nconst userMessage = `Title: ${input.title}\\nURL: ${input.url}\\n\\nPost body:\\n${input.body_truncated}`;\n\nconst body = {\n  model: 'claude-sonnet-4-6',\n  max_tokens: 1500,\n  temperature: 0.6,\n  system: systemPrompt,\n  messages: [\n    { role: 'user', content: userMessage },\n    { role: 'assistant', content: '{' }\n  ]\n};\n\nreturn [{ json: { body, normalized: input } }];"
+        "jsCode": "const input = $input.first().json;\n\nconst systemPrompt = `You are a content strategist who repurposes long-form blog posts into three platform-tuned variants. Return them in the JSON schema you have been given.\n\n- twitter_thread: a single string containing 4 to 7 tweets separated by two newlines (\\n\\n). Each tweet must be 280 characters or less. The first tweet is the hook.\n- linkedin_post: 150 to 250 words, professional tone, ends with a single question to drive engagement. No hashtags.\n- newsletter_blurb: 3 to 5 sentences suitable for pasting into a weekly roundup.`;\n\nconst userMessage = `Title: ${input.title}\\nURL: ${input.url}\\n\\nPost body:\\n${input.body_truncated}`;\n\nconst body = {\n  systemInstruction: { parts: [{ text: systemPrompt }] },\n  contents: [{ role: 'user', parts: [{ text: userMessage }] }],\n  generationConfig: {\n    temperature: 0.6,\n    maxOutputTokens: 1500,\n    responseMimeType: 'application/json',\n    responseSchema: {\n      type: 'object',\n      properties: {\n        twitter_thread:   { type: 'string' },\n        linkedin_post:    { type: 'string' },\n        newsletter_blurb: { type: 'string' }\n      },\n      required: ['twitter_thread', 'linkedin_post', 'newsletter_blurb'],\n      propertyOrdering: ['twitter_thread', 'linkedin_post', 'newsletter_blurb']\n    },\n    thinkingConfig: { thinkingBudget: 0 }\n  }\n};\n\nreturn [{ json: { body, normalized: input } }];"
       },
       "id": "e0000002-0001-0001-0001-000000000004",
-      "name": "Prepare Claude request",
+      "name": "Prepare Gemini request",
       "type": "n8n-nodes-base.code",
       "typeVersion": 2,
       "position": [780, 350]
@@ -56,13 +56,12 @@
     {
       "parameters": {
         "method": "POST",
-        "url": "https://api.anthropic.com/v1/messages",
+        "url": "https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash:generateContent",
         "sendHeaders": true,
         "headerParameters": {
           "parameters": [
-            { "name": "x-api-key", "value": "={{ $env.ANTHROPIC_API_KEY }}" },
-            { "name": "anthropic-version", "value": "2023-06-01" },
-            { "name": "content-type", "value": "application/json" }
+            { "name": "x-goog-api-key", "value": "={{ $env.GEMINI_API_KEY }}" },
+            { "name": "Content-Type",   "value": "application/json" }
           ]
         },
         "sendBody": true,
@@ -73,14 +72,14 @@
         }
       },
       "id": "e0000002-0001-0001-0001-000000000005",
-      "name": "Claude repurpose",
+      "name": "Gemini repurpose",
       "type": "n8n-nodes-base.httpRequest",
       "typeVersion": 4.2,
       "position": [1000, 350]
     },
     {
       "parameters": {
-        "jsCode": "const claude = $input.first().json;\nconst rawText = (claude && claude.content && claude.content[0] && claude.content[0].text) || '';\n\n// Because the assistant prefill is '{', re-prepend it to reconstruct full JSON.\nlet candidate = '{' + rawText.trim();\n\n// Strip any accidental code fences.\ncandidate = candidate.replace(/^```(?:json)?\\s*/i, '').replace(/\\s*```\\s*$/i, '').trim();\n\nlet parsed;\ntry {\n  parsed = JSON.parse(candidate);\n} catch (e) {\n  throw new Error(`Claude returned non-JSON. First 300 chars: ${candidate.slice(0, 300)}`);\n}\n\nfor (const k of ['twitter_thread', 'linkedin_post', 'newsletter_blurb']) {\n  if (typeof parsed[k] !== 'string' || parsed[k].length < 20) {\n    throw new Error(`Missing or too-short field in Claude output: ${k} (got ${typeof parsed[k]}, length ${parsed[k]?.length})`);\n  }\n}\n\nconst inputTokens = (claude.usage && claude.usage.input_tokens) || 0;\nconst outputTokens = (claude.usage && claude.usage.output_tokens) || 0;\nconst costUsd = (inputTokens * 0.000003) + (outputTokens * 0.000015);\n\nconst normalized = $('Normalize input').item.json;\n\nreturn [{ json: {\n  variants: parsed,\n  source_url: normalized.url,\n  source_title: normalized.title,\n  token_usage: { model: 'claude-sonnet-4-6', input: inputTokens, output: outputTokens, cost_usd: Number(costUsd.toFixed(6)) }\n} }];"
+        "jsCode": "const gemini = $input.first().json;\nconst rawText = (gemini && gemini.candidates && gemini.candidates[0] && gemini.candidates[0].content && gemini.candidates[0].content.parts && gemini.candidates[0].content.parts[0] && gemini.candidates[0].content.parts[0].text) || '';\n\nlet parsed;\ntry {\n  parsed = JSON.parse(rawText);\n} catch (e) {\n  throw new Error(`LLM returned non-JSON despite responseSchema. First 300 chars: ${rawText.slice(0, 300)}`);\n}\n\nfor (const k of ['twitter_thread', 'linkedin_post', 'newsletter_blurb']) {\n  if (typeof parsed[k] !== 'string' || parsed[k].length < 20) {\n    throw new Error(`Missing or too-short field in LLM output: ${k} (got ${typeof parsed[k]}, length ${parsed[k]?.length})`);\n  }\n}\n\nconst usage = (gemini && gemini.usageMetadata) || {};\nconst inputTokens = usage.promptTokenCount || 0;\nconst outputTokens = usage.candidatesTokenCount || 0;\nconst costUsd = 0; // Gemini 2.5 Flash on free tier\n\nconst normalized = $('Normalize input').item.json;\n\nreturn [{ json: {\n  variants: parsed,\n  source_url: normalized.url,\n  source_title: normalized.title,\n  token_usage: { model: 'gemini-2.5-flash', input: inputTokens, output: outputTokens, cost_usd: costUsd }\n} }];"
       },
       "id": "e0000002-0001-0001-0001-000000000006",
       "name": "Parse variants",
@@ -142,9 +141,9 @@
   "connections": {
     "Webhook: blog post in":  { "main": [[{ "node": "Postgres: start run", "type": "main", "index": 0 }]] },
     "Postgres: start run":    { "main": [[{ "node": "Normalize input", "type": "main", "index": 0 }]] },
-    "Normalize input":        { "main": [[{ "node": "Prepare Claude request", "type": "main", "index": 0 }]] },
-    "Prepare Claude request": { "main": [[{ "node": "Claude repurpose", "type": "main", "index": 0 }]] },
-    "Claude repurpose":       { "main": [[{ "node": "Parse variants", "type": "main", "index": 0 }]] },
+    "Normalize input":        { "main": [[{ "node": "Prepare Gemini request", "type": "main", "index": 0 }]] },
+    "Prepare Gemini request": { "main": [[{ "node": "Gemini repurpose", "type": "main", "index": 0 }]] },
+    "Gemini repurpose":       { "main": [[{ "node": "Parse variants", "type": "main", "index": 0 }]] },
     "Parse variants":         { "main": [[{ "node": "Build audit SQL", "type": "main", "index": 0 }]] },
     "Build audit SQL":        { "main": [[{ "node": "Postgres: write audit", "type": "main", "index": 0 }]] },
     "Postgres: write audit":  { "main": [[{ "node": "Return drafts", "type": "main", "index": 0 }]] }

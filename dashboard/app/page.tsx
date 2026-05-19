@@ -74,7 +74,7 @@ export default async function DashboardPage() {
         <div className="kpi">
           <div className="label">Cost · last 7d</div>
           <div className="value">{formatCost(totals.cost_7d)}</div>
-          <div className="sub">Anthropic tokens</div>
+          <div className="sub">LLM tokens (Gemini free tier)</div>
         </div>
       </div>
 

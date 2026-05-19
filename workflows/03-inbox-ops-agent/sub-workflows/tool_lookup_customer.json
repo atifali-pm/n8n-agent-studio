@@ -1,0 +1,65 @@
+{
+  "name": "tool_lookup_customer",
+  "nodes": [
+    {
+      "parameters": {
+        "inputSource": "passthrough"
+      },
+      "id": "f0000003-l001-0001-0001-000000000001",
+      "name": "When called by AI Agent",
+      "type": "n8n-nodes-base.executeWorkflowTrigger",
+      "typeVersion": 1.1,
+      "position": [200, 300]
+    },
+    {
+      "parameters": {
+        "jsCode": "const input = $input.first().json;\nconst email = String(input.email || '').trim().toLowerCase();\nif (!email) {\n  throw new Error('lookup_customer requires { email: string } in the tool input.');\n}\nconst escape = (s) => s == null ? 'NULL' : `'${String(s).replace(/'/g, \"''\")}'`;\nconst sql = `SELECT id, email, name, plan, created_at FROM customers WHERE email = ${escape(email)} LIMIT 1;`;\nreturn [{ json: { sql, query_email: email } }];"
+      },
+      "id": "f0000003-l001-0001-0001-000000000002",
+      "name": "Build SQL",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [420, 300]
+    },
+    {
+      "parameters": {
+        "operation": "executeQuery",
+        "query": "={{ $json.sql }}",
+        "options": {}
+      },
+      "id": "f0000003-l001-0001-0001-000000000003",
+      "name": "Postgres: query customers",
+      "type": "n8n-nodes-base.postgres",
+      "typeVersion": 2.5,
+      "position": [640, 300],
+      "credentials": {
+        "postgres": {
+          "id": "STUDIO_PG_PLACEHOLDER",
+          "name": "Studio Postgres"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "jsCode": "const rows = $input.all();\nconst queryEmail = $('Build SQL').item.json.query_email;\nif (rows.length === 0) {\n  return [{ json: { found: false, query_email: queryEmail, customer: null } }];\n}\nconst row = rows[0].json;\nreturn [{ json: { found: true, query_email: queryEmail, customer: { id: row.id, email: row.email, name: row.name, plan: row.plan, created_at: row.created_at } } }];"
+      },
+      "id": "f0000003-l001-0001-0001-000000000004",
+      "name": "Wrap result",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [860, 300]
+    }
+  ],
+  "pinData": {},
+  "connections": {
+    "When called by AI Agent": { "main": [[{ "node": "Build SQL", "type": "main", "index": 0 }]] },
+    "Build SQL":               { "main": [[{ "node": "Postgres: query customers", "type": "main", "index": 0 }]] },
+    "Postgres: query customers": { "main": [[{ "node": "Wrap result", "type": "main", "index": 0 }]] }
+  },
+  "active": false,
+  "settings": { "executionOrder": "v1" },
+  "versionId": "",
+  "meta": { "templateCredsSetupCompleted": false },
+  "tags": [],
+  "id": "wf-tool-lookup-customer-001"
+}

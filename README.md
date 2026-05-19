@@ -29,9 +29,9 @@ The Fiverr n8n market is full of demos: Google Sheets as a database, no error ha
 ## Phases
 
 - [x] **Phase 0: Scaffold.** Schema (`workflow_runs` + 5 supporting tables), seed data (10 customers, 10 KB articles), docker-compose (n8n + Postgres on `:5678`/`:5451`), per-workflow build manuals, evening-by-evening HANDS-ON guide.
-- [ ] **Phase 1: Workflow 1 — GitHub Activity Digest.** Built in n8n, exported as `workflow.json`, screenshots captured.
-- [ ] **Phase 2: Workflow 2 — Content Distribution Agent.** Built, exported, screenshots captured.
-- [ ] **Phase 3: Workflow 3 — Inbox Ops Agent.** Built, exported, screenshots captured. The flagship.
+- [x] **Phase 1: Workflow 1, GitHub Activity Digest.** Built in n8n, exported as `workflow.json`, calls Gemini 2.5 Flash via HTTP, writes to `workflow_runs` + `github_digests`.
+- [x] **Phase 2: Workflow 2, Content Distribution Agent.** Built, exported, structured JSON output via Gemini `responseSchema`, three platform-tuned drafts per blog post.
+- [ ] **Phase 3: Workflow 3, Inbox Ops Agent.** Sub-workflows for the four typed tools (customer lookup, KB search, draft reply, file bug ticket) are exported; orchestrator workflow pending. The flagship.
 - [x] **Phase 4: Unified dashboard.** Next.js 16 + React 19 server-component dashboard reading `workflow_runs` across all three; per-workflow KPI cards (runs, success rate, avg latency, token cost) and recent-runs table. Lives at [`dashboard/`](dashboard/).
 - [ ] **Phase 5: Portfolio capture.** Architecture diagram, demo video, gallery promotion.
 
